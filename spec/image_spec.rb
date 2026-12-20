@@ -96,4 +96,29 @@ describe 'Asciidoctor::Epub3::Converter - Image' do
     properties = chapter['properties']
     expect(properties).to include('svg')
   end
+
+  it 'embeds block SVG images marked inline without packaging a separate asset' do
+    book, = to_epub fixture_file('svg/inline.adoc')
+    chapter = book.item_by_href '_svg.xhtml'
+
+    expect(chapter.content).to include('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">')
+    expect(chapter.content).not_to include('<img src="circle.svg"')
+    expect(chapter['properties']).to include('svg')
+    expect(book).not_to have_item_with_href('circle.svg')
+  end
+
+  it 'does not embed inline SVG markup in secure mode' do
+    output = temp_file('inline.epub')
+    convert fixture_file('svg/inline.adoc'),
+            safe: Asciidoctor::SafeMode::SECURE,
+            base_dir: __dir__,
+            to_file: output.to_s,
+            attributes: { 'imagesdir' => 'fixtures/svg' }
+    book = output.open { |file| GEPUB::Book.parse file }
+    chapter = book.item_by_href '_svg.xhtml'
+
+    expect(chapter.content).to include('<img src="fixtures/svg/circle.svg"')
+    expect(chapter.content).not_to include('<svg')
+    expect(book).to have_item_with_href('fixtures/svg/circle.svg')
+  end
 end

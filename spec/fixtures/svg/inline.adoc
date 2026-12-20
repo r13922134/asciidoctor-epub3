@@ -1,0 +1,3 @@
+= SVG
+
+image::circle.svg[opts=inline]

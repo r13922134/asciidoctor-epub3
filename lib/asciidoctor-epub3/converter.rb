@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'asciidoctor/converter/html5'
 require 'mime/types'
 require 'open3'
 require 'sass'
@@ -1059,13 +1060,15 @@ document.addEventListener('DOMContentLoaded', function(event, reader) {
         document
       end
 
+      def register_svg_property(node)
+        chapter = get_enclosing_chapter node
+        chapter.set_attr 'epub-properties', [] unless chapter.attr? 'epub-properties'
+        epub_properties = chapter.attr 'epub-properties'
+        epub_properties << 'svg' unless epub_properties.include? 'svg'
+      end
+
       def register_media_file(node, target, media_type)
-        if target.end_with?('.svg') || target.start_with?('data:image/svg+xml')
-          chapter = get_enclosing_chapter node
-          chapter.set_attr 'epub-properties', [] unless chapter.attr? 'epub-properties'
-          epub_properties = chapter.attr 'epub-properties'
-          epub_properties << 'svg' unless epub_properties.include? 'svg'
-        end
+        register_svg_property node if target.end_with?('.svg') || target.start_with?('data:image/svg+xml')
 
         return if target.start_with? 'data:'
 
@@ -1180,14 +1183,30 @@ document.addEventListener('DOMContentLoaded', function(event, reader) {
       # @param node [Asciidoctor::Block]
       # @return [String]
       def convert_image(node)
-        target = node.image_uri node.attr 'target'
-        register_media_file node, target, 'image'
+        source = node.attr 'target'
+        image = nil
+        if node.option?('inline') && node.document.safe < ::Asciidoctor::SafeMode::SECURE &&
+           (node.attr?('format', 'svg') || source.end_with?('.svg'))
+          @html5_converter ||= ::Asciidoctor::Converter::Html5Converter.new 'html5'
+          svg = @html5_converter.read_svg_contents node, source
+          if svg&.match?(%r{\A<svg(?:[\s>]|/>)})
+            register_svg_property node
+            image = svg
+          end
+        end
+
+        unless image
+          target = node.image_uri source
+          register_media_file node, target, 'image'
+          img_attrs = resolve_image_attrs node
+          image = %(<img src="#{target}"#{prepend_space img_attrs * ' '} />)
+        end
+
         id_attr = node.id ? %( id="#{node.id}") : ''
         title_element = node.title? ? %(\n<figcaption>#{node.captioned_title}</figcaption>) : ''
-        img_attrs = resolve_image_attrs node
         %(<figure#{id_attr} class="image#{prepend_space node.role}#{prepend_space node.attr('float')}">
 <div class="content">
-<img src="#{target}"#{prepend_space img_attrs * ' '} />
+#{image}
 </div>#{title_element}
 </figure>)
       end
